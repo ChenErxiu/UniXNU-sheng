@@ -1,0 +1,66 @@
+name: retry-macos-lab
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Dispatch and retry macOS lab until runner acquired
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -u
+          API="https://api.github.com/repos/${REPO}"
+          AUTH="Authorization: Bearer ${GH_TOKEN}"
+          BASELINE=$(curl -sS -H "$AUTH" -H "Accept: application/vnd.github+json" "$API/actions/workflows/macos-lab.yml/runs?per_page=5" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(max([r["id"] for r in d.get("workflow_runs",[])], default=0))')
+          echo "Baseline run id: $BASELINE"
+          for attempt in $(seq 1 8); do
+            echo "=== Attempt $attempt: dispatching macos-lab on v1.0.0 ==="
+            code=$(curl -sS -o /tmp/disp.json -w "%{http_code}" -X POST -H "$AUTH" -H "Accept: application/vnd.github+json" "$API/actions/workflows/macos-lab.yml/dispatches" \
+              -d '{"ref":"v1.0.0","inputs":{"core_ref":"24d4779e28a6536f18d42bdcb1ea5ce8f5a09009","nativemetal_ref":"","page_size":"16k","ram":"all","root_storage":"true","export_build_inputs":"false","kernel_cache_key":""}}')
+            echo "Dispatch HTTP $code"
+            if [ "$code" != "204" ]; then cat /tmp/disp.json; sleep 60; continue; fi
+            sleep 20
+            RUN_ID=""
+            for i in $(seq 1 12); do
+              RUN_ID=$(curl -sS -H "$AUTH" "$API/actions/workflows/macos-lab.yml/runs?per_page=5" | python3 -c "import sys,json; d=json.load(sys.stdin); ids=[r['id'] for r in d.get('workflow_runs',[]) if r['id'] > $BASELINE]; print(max(ids) if ids else '')")
+              if [ -n "$RUN_ID" ]; then break; fi
+              sleep 10
+            done
+            if [ -z "$RUN_ID" ]; then echo "Could not find new run"; sleep 60; continue; fi
+            BASELINE=$RUN_ID
+            echo "Watching macos-lab run $RUN_ID -> https://github.com/$REPO/actions/runs/$RUN_ID"
+            STATUS="unknown"
+            CONC="unknown"
+            while true; do
+              sleep 60
+              RJSON=$(curl -sS -H "$AUTH" "$API/actions/runs/$RUN_ID")
+              STATUS=$(echo "$RJSON" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("status",""))')
+              CONC=$(echo "$RJSON" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("conclusion") or "")')
+              echo "$(date -u +%H:%M:%S) status=$STATUS conclusion=$CONC"
+              if [ "$STATUS" = "completed" ]; then break; fi
+            done
+            if [ "$CONC" = "success" ]; then
+              echo "MACOS_LAB_SUCCESS run_id=$RUN_ID"
+              exit 0
+            fi
+            JOBS=$(curl -sS -H "$AUTH" "$API/actions/runs/$RUN_ID/jobs?per_page=20")
+            STEPS=$(echo "$JOBS" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(sum(1 for j in d.get("jobs",[]) for s in j.get("steps",[]) if s.get("status") != "pending"))')
+            echo "Run failed with conclusion=$CONC, non-pending steps=$STEPS"
+            if [ "$STEPS" -gt 5 ] && [ "$CONC" = "failure" ]; then
+              echo "Build actually ran and failed in build steps - stopping retries."
+              exit 1
+            fi
+            echo "Capacity/cancelled style failure; sleeping 120s before retry..."
+            sleep 120
+          done
+          echo "All retries exhausted"
+          exit 1
