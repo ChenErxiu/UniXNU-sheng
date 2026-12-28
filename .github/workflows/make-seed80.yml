@@ -59,8 +59,11 @@ jobs:
             LATEST_26=$(ls -d /Applications/Xcode_26.*.app 2>/dev/null | sort -V | tail -n 1 || true)
             if [ -n "$LATEST_26" ] && [ -d "$LATEST_26/Contents/Developer" ]; then
               XCODE_DEV="$LATEST_26/Contents/Developer"
-            elif [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
-              XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+            else
+              ANY_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+              if [ -n "$ANY_XCODE" ] && [ -d "$ANY_XCODE/Contents/Developer" ]; then
+                XCODE_DEV="$ANY_XCODE/Contents/Developer"
+              fi
             fi
           fi
           [ -n "$XCODE_DEV" ] || { echo "No usable Xcode installation found" >&2; exit 1; }
