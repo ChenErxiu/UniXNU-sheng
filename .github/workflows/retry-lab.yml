@@ -23,9 +23,9 @@ jobs:
           BASELINE=$(curl -sS -H "$AUTH" -H "Accept: application/vnd.github+json" "$API/actions/workflows/macos-lab.yml/runs?per_page=5" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(max([r["id"] for r in d.get("workflow_runs",[])], default=0))')
           echo "Baseline run id: $BASELINE"
           for attempt in $(seq 1 8); do
-            echo "=== Attempt $attempt: dispatching macos-lab on v1.0.0 ==="
+            echo "=== Attempt $attempt: dispatching macos-lab on main ==="
             code=$(curl -sS -o /tmp/disp.json -w "%{http_code}" -X POST -H "$AUTH" -H "Accept: application/vnd.github+json" "$API/actions/workflows/macos-lab.yml/dispatches" \
-              -d '{"ref":"v1.0.0","inputs":{"core_ref":"24d4779e28a6536f18d42bdcb1ea5ce8f5a09009","nativemetal_ref":"","page_size":"16k","ram":"all","root_storage":"true","export_build_inputs":"false","kernel_cache_key":""}}')
+              -d '{"ref":"main","inputs":{"core_ref":"","nativemetal_ref":"","page_size":"16k","ram":"8gb","root_storage":"true","export_build_inputs":"false","kernel_cache_key":""}}')
             echo "Dispatch HTTP $code"
             if [ "$code" != "204" ]; then cat /tmp/disp.json; sleep 60; continue; fi
             sleep 20
