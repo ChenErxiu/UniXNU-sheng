@@ -63,7 +63,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -386,13 +386,3 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/payload/payload.img
             ${{ steps.refs.outputs.work_dir }}/kernel/kernel.macho
             ${{ steps.refs.outputs.work_dir }}/package.manifest.json
-
-      - name: build logs (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}
-          retention-days: 5
-          if-no-files-found: warn
-          path: |
-            UniXNU/out/**/logs/**
